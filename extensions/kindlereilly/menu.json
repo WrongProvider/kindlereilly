@@ -1,12 +1,27 @@
 {
   "items": [
     {
-      "name": "KindleReilly",
+      "name": "📚 KindleReilly (O'Reilly)",
       "priority": 1,
       "items": [
         {
-          "name": "Sync Books / Playlists",
-          "action": "/bin/sh /mnt/us/extensions/kindlereilly/bin/sync.sh",
+          "name": "🔍 Buscar & Baixar Livro",
+          "action": "/bin/sh /mnt/us/extensions/kindlereilly/bin/search.sh",
+          "exit": "wipe"
+        },
+        {
+          "name": "🌐 Abrir Navegador (Login SSO)",
+          "action": "/bin/sh /mnt/us/extensions/kindlereilly/bin/login.sh",
+          "exit": "wipe"
+        },
+        {
+          "name": "🔑 Verificar Autenticação",
+          "action": "/bin/sh /mnt/us/extensions/kindlereilly/bin/auth.sh",
+          "exit": "wipe"
+        },
+        {
+          "name": "📖 Abrir KOReader",
+          "action": "/mnt/us/koreader/koreader.sh /mnt/us/documents/Oreilly &",
           "exit": "wipe"
         }
       ]

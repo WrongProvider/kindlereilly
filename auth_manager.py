@@ -9,6 +9,7 @@ import platform
 import subprocess
 from typing import Dict, Any, Optional, Tuple
 from curl_cffi import requests
+from kindle_integration import KindleIntegration
 
 try:
     from Cryptodome.Cipher import AES
@@ -227,8 +228,17 @@ class AuthManager:
         return found_cookies
 
     def scan_all_browsers(self) -> Tuple[Optional[str], Dict[str, str]]:
-        """Scan all available browsers and extract valid O'Reilly credentials."""
-        # 1. Try Firefox family first (reliable, fast, no Keychain prompts)
+        """Scan all available browsers (Kindle, Firefox, Chrome, etc.) for valid credentials."""
+        # 0. Check Kindle native browser storage if on Kindle device
+        if KindleIntegration.is_kindle():
+            kindle_cookies = KindleIntegration.extract_kindle_browser_cookies()
+            jwt = kindle_cookies.get("orm-jwt")
+            if jwt and self.validate_token(jwt, kindle_cookies):
+                return jwt, kindle_cookies
+            elif kindle_cookies and self.validate_token("", kindle_cookies):
+                return None, kindle_cookies
+
+        # 1. Try Firefox family
         cookies = self.extract_from_firefox_family()
         jwt = cookies.get("orm-jwt")
         if jwt and self.validate_token(jwt, cookies):
@@ -269,7 +279,7 @@ class AuthManager:
         if jwt and self.validate_token(jwt, cookies):
             return jwt, cookies
 
-        # Step 2: Auto-scan installed browsers
+        # Step 2: Auto-scan installed browsers (including Kindle native browser)
         detected_jwt, detected_cookies = self.scan_all_browsers()
         if detected_jwt or (detected_cookies and self.validate_token("", detected_cookies)):
             jwt_final = detected_jwt or detected_cookies.get("orm-jwt", "")
@@ -278,10 +288,16 @@ class AuthManager:
 
         # Step 3: If no active session found, assist the user
         if auto_open_browser:
-            print("\n[!] Nenhuma sessão ativa da O'Reilly encontrada no seu navegador.")
-            print("[*] Abrindo a página de login da O'Reilly no seu navegador padrão...")
-            webbrowser.open("https://learning.oreilly.com/home/")
-            input("[*] Após fazer login no navegador, pressione [ENTER] aqui para detectar automaticamente...")
+            if KindleIntegration.is_kindle():
+                print("\n[!] Nenhuma sessão ativa da O'Reilly encontrada no Kindle.")
+                print("[*] Abrindo o navegador do Kindle na página de login da O'Reilly...")
+                KindleIntegration.open_browser("https://learning.oreilly.com/home/")
+                input("[*] Após fazer login no navegador do Kindle e fechar/voltar ao app, pressione [ENTER] aqui...")
+            else:
+                print("\n[!] Nenhuma sessão ativa da O'Reilly encontrada no seu navegador.")
+                print("[*] Abrindo a página de login da O'Reilly no seu navegador padrão...")
+                KindleIntegration.open_browser("https://learning.oreilly.com/home/")
+                input("[*] Após fazer login no navegador, pressione [ENTER] aqui para detectar automaticamente...")
             
             # Re-scan after user logged in
             detected_jwt, detected_cookies = self.scan_all_browsers()
@@ -291,6 +307,6 @@ class AuthManager:
                 return jwt_final, detected_cookies
 
         raise PermissionError(
-            "Não foi possível autenticar na O'Reilly. Certifique-se de que está logado no seu navegador "
-            "(ex: Firefox/Chrome) em https://learning.oreilly.com ou atualize o 'orm-jwt' no config.json."
+            "Não foi possível autenticar na O'Reilly. Certifique-se de que está logado no navegador "
+            "em https://learning.oreilly.com ou atualize as credenciais no config.json."
         )

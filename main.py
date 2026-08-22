@@ -11,6 +11,7 @@ from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeRe
 from oreilly_client import OreillyClient
 from epub_builder import EpubBuilder
 from auth_manager import AuthManager
+from kindle_integration import KindleIntegration
 
 console = Console()
 
@@ -32,13 +33,13 @@ def handle_auth(config_path: str = "config.json"):
     console.print("\n[bold cyan]🔑 Autenticação Automática O'Reilly[/bold cyan]")
     auth_mgr = AuthManager(config_path=config_path)
 
-    with console.status("[bold green]Varrendo navegadores instalados por sessões ativas da O'Reilly...[/bold green]"):
+    with console.status("[bold green]Verificando autenticação e navegadores...[/bold green]"):
         try:
             jwt, cookies = auth_mgr.get_valid_auth(auto_open_browser=True)
             console.print(Panel(
                 f"[bold green]✓ Autenticado com sucesso![/bold green]\n"
-                f"[white]Token JWT capturado e salvo em:[/white] [cyan]{config_path}[/cyan]\n"
-                f"[dim]Cookies associados: {', '.join(cookies.keys())}[/dim]",
+                f"[white]Token/Sessão salvo em:[/white] [cyan]{config_path}[/cyan]\n"
+                f"[dim]Cookies ativos: {', '.join(cookies.keys())}[/dim]",
                 title="[bold green]Sessão Ativa[/bold green]",
                 border_style="green"
             ))
@@ -47,8 +48,8 @@ def handle_auth(config_path: str = "config.json"):
 
 def search_interactive(client: OreillyClient) -> str | None:
     """Interactive search UI for books."""
-    console.print("\n[bold cyan]🔍 Buscar Livro na O'Reilly Learning[/bold cyan]")
-    query = console.input("[bold yellow]Digite o termo de busca (ex: Python, Rust, Kubernetes): [/bold yellow]").strip()
+    console.print("\n[bold cyan]🔍 Catálogo da O'Reilly Learning[/bold cyan]")
+    query = console.input("[bold yellow]Digite o nome do livro ou assunto (ex: Python, Rust, Kubernetes): [/bold yellow]").strip()
     if not query:
         return None
 
@@ -89,7 +90,7 @@ def search_interactive(client: OreillyClient) -> str | None:
         console.print("[bold red]Opção inválida.[/bold red]")
         return None
 
-def download_book(book_id_or_url: str, config_path: str = "config.json"):
+def download_book(book_id_or_url: str, config_path: str = "config.json", open_reader: bool = True):
     """Download a book and package as EPUB."""
     try:
         client = OreillyClient(config_path=config_path)
@@ -118,14 +119,18 @@ def download_book(book_id_or_url: str, config_path: str = "config.json"):
         border_style="green"
     ))
 
-    # Read config for output path
+    # Determine output path: If on Kindle, default to /mnt/us/documents/Oreilly/
     import json
     cfg = {}
     if os.path.exists(config_path):
         with open(config_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
-            
-    output_dir = cfg.get("output_dir", "./downloads")
+
+    if KindleIntegration.is_kindle():
+        output_dir = "/mnt/us/documents/Oreilly"
+    else:
+        output_dir = cfg.get("output_dir", "./downloads")
+        
     os.makedirs(output_dir, exist_ok=True)
     
     filename = f"{sanitize_filename(title)}.epub"
@@ -158,22 +163,30 @@ def download_book(book_id_or_url: str, config_path: str = "config.json"):
     size_mb = os.path.getsize(epub_target_path) / (1024 * 1024)
     console.print(f"\n[bold green]🎉 Sucesso![/bold green] Arquivo salvo em: [bold yellow]{epub_target_path}[/bold yellow] ({size_mb:.2f} MB)")
 
-    # Check Kindle Auto Copy
-    if cfg.get("kindle_auto_copy", True):
+    # Check Kindle Auto Copy (when running from PC with Kindle plugged in)
+    if not KindleIntegration.is_kindle() and cfg.get("kindle_auto_copy", True):
         mount_paths = cfg.get("kindle_mount_paths", [])
         kindle_path = get_kindle_mount_path(mount_paths)
         if kindle_path:
             os.makedirs(kindle_path, exist_ok=True)
             dest_file = os.path.join(kindle_path, filename)
             shutil.copy2(epub_target_path, dest_file)
-            console.print(f"[bold magenta]📲 Kindle detectado![/bold magenta] Livro copiado automaticamente para: [bold green]{dest_file}[/bold green]")
+            console.print(f"[bold magenta]📲 Kindle detectado via USB![/bold magenta] Livro copiado para: [bold green]{dest_file}[/bold green]")
+            epub_target_path = dest_file
         else:
             console.print("[dim]Kindle não conectado via USB. O livro está disponível na pasta ./downloads/[/dim]")
+
+    # Launch KOReader if requested or if on Kindle
+    if open_reader:
+        if KindleIntegration.is_kindle():
+            console.print(f"[bold magenta]📖 Abrindo automaticamente no KOReader...[/bold magenta]")
+            KindleIntegration.launch_in_koreader(epub_target_path)
 
 def main():
     parser = argparse.ArgumentParser(description="Oreilly Kindle Downloader / Sync (KOReader Edition)")
     parser.add_argument("target", nargs="?", help="URL, ISBN ou ID do livro na O'Reilly, ou 'auth' para autenticar")
     parser.add_argument("--config", default="config.json", help="Caminho do arquivo config.json")
+    parser.add_argument("--no-open", action="store_true", help="Não abrir no KOReader automaticamente após o download")
     
     args = parser.parse_args()
 
@@ -183,10 +196,12 @@ def main():
 ║         Otimizado para E-Ink & KOReader           ║
 ╚═══════════════════════════════════════════════════╝[/bold cyan]""")
 
+    open_reader = not args.no_open
+
     if args.target == "auth":
         handle_auth(config_path=args.config)
     elif args.target:
-        download_book(args.target, config_path=args.config)
+        download_book(args.target, config_path=args.config, open_reader=open_reader)
     else:
         try:
             client = OreillyClient(config_path=args.config)
@@ -196,7 +211,7 @@ def main():
 
         book_id = search_interactive(client)
         if book_id:
-            download_book(book_id, config_path=args.config)
+            download_book(book_id, config_path=args.config, open_reader=open_reader)
 
 if __name__ == "__main__":
     main()
