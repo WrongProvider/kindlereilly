@@ -4,26 +4,39 @@ import os
 import urllib.parse
 from typing import Dict, Any, List, Optional, Tuple
 from curl_cffi import requests
+from auth_manager import AuthManager
 
 class OreillyClient:
     BASE_URL = "https://learning.oreilly.com"
     API_V2 = "https://learning.oreilly.com/api/v2"
 
-    def __init__(self, config_path: str = "config.json", jwt_token: Optional[str] = None, cookies: Optional[Dict[str, str]] = None):
+    def __init__(self, config_path: str = "config.json", jwt_token: Optional[str] = None, cookies: Optional[Dict[str, str]] = None, auto_auth: bool = True):
+        self.config_path = config_path
         self.jwt_token = jwt_token
         self.cookies = cookies or {}
-        
-        if os.path.exists(config_path):
-            with open(config_path, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-                auth = cfg.get("auth", {})
-                if not self.jwt_token and auth.get("jwt_token"):
-                    self.jwt_token = auth.get("jwt_token")
-                if not self.cookies and auth.get("cookies"):
-                    self.cookies = auth.get("cookies")
-        
+        self.auth_manager = AuthManager(config_path=config_path)
         self.session = requests.Session(impersonate="chrome120")
+        
+        # Load from config or auto-detect from browser
+        self._initialize_auth(auto_auth=auto_auth)
         self._setup_headers()
+
+    def _initialize_auth(self, auto_auth: bool = True):
+        if not self.jwt_token and not self.cookies:
+            cfg = self.auth_manager.load_config()
+            auth = cfg.get("auth", {})
+            self.jwt_token = auth.get("jwt_token")
+            self.cookies = auth.get("cookies", {})
+
+        # If token is missing or invalid, try auto-detection
+        if auto_auth and (not self.jwt_token or not self.auth_manager.validate_token(self.jwt_token, self.cookies)):
+            try:
+                jwt, cookies = self.auth_manager.get_valid_auth(auto_open_browser=False)
+                if jwt or cookies:
+                    self.jwt_token = jwt
+                    self.cookies = cookies
+            except Exception:
+                pass
 
     def _setup_headers(self):
         headers = {
@@ -75,8 +88,20 @@ class OreillyClient:
         response = self.session.get(url)
         if response.status_code == 200:
             return response.json()
-        elif response.status_code == 401 or response.status_code == 403:
-            raise PermissionError(f"Authentication failed (HTTP {response.status_code}). Check your JWT token or cookies.")
+        elif response.status_code in (401, 403):
+            # Try auto re-authenticating from browser
+            try:
+                jwt, cookies = self.auth_manager.get_valid_auth(auto_open_browser=False)
+                if jwt:
+                    self.jwt_token = jwt
+                    self.cookies = cookies
+                    self._setup_headers()
+                    response = self.session.get(url)
+                    if response.status_code == 200:
+                        return response.json()
+            except Exception:
+                pass
+            raise PermissionError(f"Falha de autenticação (HTTP {response.status_code}). Faça login na O'Reilly no seu navegador ou rode `uv run main.py auth`.")
         else:
             raise RuntimeError(f"Search failed with HTTP {response.status_code}: {response.text}")
 
@@ -87,17 +112,16 @@ class OreillyClient:
         response = self.session.get(url)
         
         if response.status_code == 404:
-            # Fallback check search if ID was a title or ISBN variant
             search_res = self.search(clean_id, limit=1)
             results = search_res.get("results", [])
             if results:
                 found_id = results[0].get("archive_id") or results[0].get("identifier")
                 if found_id and found_id != clean_id:
                     return self.get_book_metadata(found_id)
-            raise ValueError(f"Book '{clean_id}' not found on O'Reilly (HTTP 404).")
+            raise ValueError(f"Livro '{clean_id}' não encontrado na O'Reilly (HTTP 404).")
             
         if response.status_code != 200:
-            raise RuntimeError(f"Failed to fetch metadata for book {clean_id} (HTTP {response.status_code})")
+            raise RuntimeError(f"Falha ao obter metadados do livro {clean_id} (HTTP {response.status_code})")
             
         return response.json()
 
@@ -108,7 +132,7 @@ class OreillyClient:
         response = self.session.get(url)
         
         if response.status_code != 200:
-            raise RuntimeError(f"Failed to fetch TOC for book {clean_id} (HTTP {response.status_code})")
+            raise RuntimeError(f"Falha ao obter sumário (TOC) do livro {clean_id} (HTTP {response.status_code})")
             
         return response.json()
 
@@ -116,7 +140,7 @@ class OreillyClient:
         """Get chapter details including content_url."""
         response = self.session.get(chapter_api_url)
         if response.status_code != 200:
-            raise RuntimeError(f"Failed to fetch chapter info at {chapter_api_url} (HTTP {response.status_code})")
+            raise RuntimeError(f"Falha ao obter informações do capítulo em {chapter_api_url} (HTTP {response.status_code})")
         return response.json()
 
     def get_chapter_html(self, content_url: str) -> str:
@@ -125,7 +149,7 @@ class OreillyClient:
             content_url = urllib.parse.urljoin(self.BASE_URL, content_url)
         response = self.session.get(content_url)
         if response.status_code != 200:
-            raise RuntimeError(f"Failed to fetch chapter content from {content_url} (HTTP {response.status_code})")
+            raise RuntimeError(f"Falha ao carregar conteúdo do capítulo de {content_url} (HTTP {response.status_code})")
         return response.text
 
     def get_asset(self, asset_url: str) -> Tuple[bytes, str]:
@@ -134,6 +158,6 @@ class OreillyClient:
             asset_url = urllib.parse.urljoin(self.BASE_URL, asset_url)
         response = self.session.get(asset_url)
         if response.status_code != 200:
-            raise RuntimeError(f"Failed to fetch asset from {asset_url} (HTTP {response.status_code})")
+            raise RuntimeError(f"Falha ao baixar recurso de {asset_url} (HTTP {response.status_code})")
         content_type = response.headers.get("content-type", "application/octet-stream")
         return response.content, content_type

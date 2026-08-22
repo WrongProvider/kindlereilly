@@ -10,6 +10,7 @@ from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeRemainingColumn
 from oreilly_client import OreillyClient
 from epub_builder import EpubBuilder
+from auth_manager import AuthManager
 
 console = Console()
 
@@ -25,6 +26,24 @@ def sanitize_filename(name: str) -> str:
     clean = re.sub(r'[\\/*?:"<>|]', "", name)
     clean = re.sub(r'\s+', " ", clean).strip()
     return clean[:100]
+
+def handle_auth(config_path: str = "config.json"):
+    """Explicit command to scan browsers and authenticate."""
+    console.print("\n[bold cyan]🔑 Autenticação Automática O'Reilly[/bold cyan]")
+    auth_mgr = AuthManager(config_path=config_path)
+
+    with console.status("[bold green]Varrendo navegadores instalados por sessões ativas da O'Reilly...[/bold green]"):
+        try:
+            jwt, cookies = auth_mgr.get_valid_auth(auto_open_browser=True)
+            console.print(Panel(
+                f"[bold green]✓ Autenticado com sucesso![/bold green]\n"
+                f"[white]Token JWT capturado e salvo em:[/white] [cyan]{config_path}[/cyan]\n"
+                f"[dim]Cookies associados: {', '.join(cookies.keys())}[/dim]",
+                title="[bold green]Sessão Ativa[/bold green]",
+                border_style="green"
+            ))
+        except Exception as e:
+            console.print(f"[bold red]Erro ao autenticar:[/bold red] {e}")
 
 def search_interactive(client: OreillyClient) -> str | None:
     """Interactive search UI for books."""
@@ -112,7 +131,7 @@ def download_book(book_id_or_url: str, config_path: str = "config.json"):
     filename = f"{sanitize_filename(title)}.epub"
     epub_target_path = os.path.join(output_dir, filename)
 
-    console.print(f"[bold blue]Iniciando download e montagem do EPUB...[/bold blue]")
+    console.print(f"[bold blue]Iniciando download concorrente e montagem do EPUB...[/bold blue]")
 
     with Progress(
         SpinnerColumn(),
@@ -127,7 +146,7 @@ def download_book(book_id_or_url: str, config_path: str = "config.json"):
         def progress_cb(current, total, chapter_name):
             pct = int((current / total) * 100)
             clean_chap = (chapter_name[:30] + '...') if len(chapter_name) > 30 else chapter_name
-            progress.update(task, completed=pct, description=f"[cyan]Capítulo {current}/{total}: {clean_chap}")
+            progress.update(task, completed=pct, description=f"[cyan]{clean_chap}")
 
         try:
             builder.build_epub(book_id, epub_target_path, progress_callback=progress_cb)
@@ -153,7 +172,7 @@ def download_book(book_id_or_url: str, config_path: str = "config.json"):
 
 def main():
     parser = argparse.ArgumentParser(description="Oreilly Kindle Downloader / Sync (KOReader Edition)")
-    parser.add_argument("target", nargs="?", help="URL, ISBN ou ID do livro na O'Reilly (deixe vazio para busca interativa)")
+    parser.add_argument("target", nargs="?", help="URL, ISBN ou ID do livro na O'Reilly, ou 'auth' para autenticar")
     parser.add_argument("--config", default="config.json", help="Caminho do arquivo config.json")
     
     args = parser.parse_args()
@@ -164,7 +183,9 @@ def main():
 ║         Otimizado para E-Ink & KOReader           ║
 ╚═══════════════════════════════════════════════════╝[/bold cyan]""")
 
-    if args.target:
+    if args.target == "auth":
+        handle_auth(config_path=args.config)
+    elif args.target:
         download_book(args.target, config_path=args.config)
     else:
         try:
