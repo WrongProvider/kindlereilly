@@ -2,7 +2,8 @@
 set -e
 
 echo "╔═══════════════════════════════════════════════════╗"
-echo "║      Instalador do KindleReilly para Kindle       ║"
+echo "║   Instalador do KindleReilly (KOReader Nativo)    ║"
+echo "║            100% Lua - Sem Python                  ║"
 echo "╚═══════════════════════════════════════════════════╝"
 
 # Detect Kindle mount point
@@ -29,14 +30,14 @@ fi
 
 echo "[*] Kindle detectado em: $KINDLE_ROOT"
 
-# 1. Instalar extensão KUAL
-echo "[*] Instalando Extensão KUAL em $KINDLE_ROOT/extensions/kindlereilly..."
-mkdir -p "$KINDLE_ROOT/extensions/kindlereilly/bin"
-cp -r extensions/kindlereilly/* "$KINDLE_ROOT/extensions/kindlereilly/"
-cp main.py oreilly_client.py epub_builder.py auth_manager.py kindle_integration.py config.json "$KINDLE_ROOT/extensions/kindlereilly/" 2>/dev/null || true
+# 1. Remover versão antiga legada em Python (Extensão KUAL)
+if [ -d "$KINDLE_ROOT/extensions/kindlereilly" ]; then
+    echo "[*] Removendo versão antiga em Python de $KINDLE_ROOT/extensions/kindlereilly..."
+    rm -rf "$KINDLE_ROOT/extensions/kindlereilly"
+fi
 
-# 2. Instalar Plugin KOReader
-echo "[*] Instalando Plugin do KOReader..."
+# 2. Instalar Plugin Nativo KOReader
+echo "[*] Instalando Plugin Nativo do KOReader..."
 if [ -d "$KINDLE_ROOT/koreader/plugins" ]; then
     KOREADER_PLUGINS="$KINDLE_ROOT/koreader/plugins"
 elif [ -d "$KINDLE_ROOT/extensions/koreader/plugins" ]; then
@@ -46,17 +47,31 @@ else
     KOREADER_PLUGINS="$KINDLE_ROOT/koreader/plugins"
 fi
 
+rm -rf "$KOREADER_PLUGINS/kindlereilly.koplugin"
 cp -r plugins/kindlereilly.koplugin "$KOREADER_PLUGINS/"
 
 # 3. Criar diretório de livros da O'Reilly
 mkdir -p "$KINDLE_ROOT/documents/Oreilly"
 
+# 4. Auto-detectar e transferir credenciais do PC para o Kindle
+if [ ! -f "config.json" ] || ! grep -q "orm-jwt" config.json 2>/dev/null; then
+    echo "[*] Tentando detectar login da O'Reilly nos navegadores do seu computador..."
+    uv run main.py auth 2>/dev/null || python3 main.py auth 2>/dev/null || true
+fi
+
+if [ -f "config.json" ]; then
+    mkdir -p "$KINDLE_ROOT/koreader/settings"
+    cp config.json "$KINDLE_ROOT/koreader/settings/kindlereilly.json" 2>/dev/null || true
+    echo "[*] Credenciais de autenticação copiadas para o Kindle."
+fi
+
 echo ""
-echo "🎉 Instalação concluída com sucesso!"
+echo "🎉 Instalação e configuração concluídas com sucesso!"
 echo "------------------------------------------------------------"
 echo "Como usar no Kindle:"
-echo "1. Abra o KOReader no seu Kindle."
-echo "2. No menu principal -> selecione '📚 O'\''Reilly Learning'."
-echo "3. Escolha '🔍 Buscar e Baixar Livro' ou '🌐 Abrir Navegador'."
-echo "4. O livro baixado abrirá automaticamente no KOReader!"
+echo "1. Ejete o Kindle e abra o KOReader."
+echo "2. No menu superior -> selecione '📚 O'Reilly Learning'."
+echo "3. Escolha '🔍 Buscar e Baixar Livro'."
+echo "4. O livro é baixado e empacotado em EPUB nativamente,"
+echo "   abrindo instantaneamente na sua tela!"
 echo "------------------------------------------------------------"

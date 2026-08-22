@@ -1,6 +1,8 @@
 # 📚 KindleReilly (O'Reilly Learning no Kindle & KOReader)
 
-Aplicativo e plugin para ler e baixar livros da **O'Reilly Learning** diretamente no seu **Kindle com Jailbreak**.
+Plugin nativo em **100% Lua** para buscar, baixar e ler livros da **O'Reilly Learning** diretamente no **KOReader** (Kindle, Kobo, Android, etc.).
+
+> **Zero dependências externas:** Não requer Python, não requer KUAL e não requer compilação de binários no Kindle. Roda diretamente no motor LuaJIT do KOReader.
 
 ---
 
@@ -10,23 +12,24 @@ Aplicativo e plugin para ler e baixar livros da **O'Reilly Learning** diretament
 sequenceDiagram
     autonumber
     actor User as Usuário no Kindle
-    participant App as KOReader / KUAL App
+    participant KOReader as KOReader (Plugin Lua)
     participant Browser as Navegador Nativo Kindle
-    participant API as O'Reilly Learning API
+    participant API as O'Reilly API (HTTPS)
     participant Reader as KOReader E-Reader
 
-    User->>App: Abre o app / Menu KOReader
-    App->>App: Verifica autenticação ativa
+    User->>KOReader: Menu -> 📚 O'Reilly Learning
     alt Não autenticado
-        App->>Browser: Abre https://learning.oreilly.com (via LIPC)
+        KOReader->>Browser: Abre https://learning.oreilly.com (LIPC)
         User->>Browser: Faz login institucional (SSO)
-        User->>App: Retorna ao KOReader / App
-        App->>App: Extrai cookies e tokens do navegador do Kindle
+        User->>KOReader: Retorna ao KOReader -> 🔑 Detectar Login
+        KOReader->>KOReader: Lê cookies/token do navegador
     end
-    User->>App: Digita nome do livro ou assunto no teclado
-    App->>API: Busca acervo e baixa capítulos + imagens
-    App->>App: Empacota EPUB limpo em /mnt/us/documents/Oreilly/
-    App->>Reader: Abre o livro instantaneamente no KOReader!
+    User->>KOReader: Digita nome do livro ou assunto
+    KOReader->>API: Busca acervo (HTTPS / LuaSec)
+    User->>KOReader: Seleciona o livro desejado
+    KOReader->>API: Baixa capítulos (XHTML) e imagens
+    KOReader->>KOReader: Empacota EPUB nativo com CSS otimizado para E-Ink
+    KOReader->>Reader: Abre o livro instantaneamente!
 ```
 
 ---
@@ -34,42 +37,36 @@ sequenceDiagram
 ## 📲 Como Instalar no seu Kindle (1 Comando)
 
 1. Conecte o seu Kindle ao computador via cabo USB.
-2. Na pasta do projeto no seu Mac/PC, execute:
+2. Na pasta do projeto no seu computador, execute:
 ```bash
 ./deploy_to_kindle.sh
 ```
 
-O script copiará automaticamente:
-* O plugin nativo para **`koreader/plugins/kindlereilly.koplugin`**
-* A extensão de inicialização para **`extensions/kindlereilly/`**
-* O diretório de leitura **`documents/Oreilly/`**
+O script copiará o plugin nativo para:
+* **`koreader/plugins/kindlereilly.koplugin`**
+* Diretório de leitura: **`documents/Oreilly/`**
 
 ---
 
-## 📖 Como Usar no Kindle
+## 📖 Como Usar no KOReader
 
-### Opção A: Diretamente de dentro do KOReader (Recomendada)
 1. Abra o **KOReader** no seu Kindle.
 2. Abra o menu superior -> clique em **`📚 O'Reilly Learning`**.
 3. Escolha uma das opções:
-   - **`🔍 Buscar e Baixar Livro`**: Digite qualquer termo de busca no teclado na tela. Ao selecionar, o download ocorre em segundos e o livro abre imediatamente na sua tela.
-   - **`🌐 Abrir Navegador para Login (SSO)`**: Abre o navegador nativo para autenticar sua conta universitária caso a sessão expire.
-   - **`🔑 Verificar Autenticação`**: Exibe o status da sua conta.
+   - **`🔍 Buscar e Baixar Livro`**: Digite qualquer termo de busca, ISBN ou URL no teclado virtual. Selecione o livro na lista e o download iniciará automaticamente, abrindo o livro assim que concluído.
+   - **`📖 Meus Livros Baixados`**: Lista todos os livros já salvos em `/mnt/us/documents/Oreilly/` para abrir com um toque.
+   - **`🌐 Abrir Navegador para Login (SSO)`**: Abre o navegador nativo para autenticar sua conta universitária/corporativa.
+   - **`🔑 Detectar Login do Navegador`**: Importa a sessão e cookies diretamente do navegador do Kindle.
+   - **`✏️ Inserir Token JWT Manualmente`**: Permite colar ou digitar o token `orm-jwt` manualmente.
+   - **`ℹ️ Status da Conta`**: Exibe o status da sessão e arquivo de configurações.
 
 ---
 
-### Opção B: Pelo KUAL Launcher
-1. Abra o **KUAL** na tela inicial do Kindle.
-2. Selecione **`📚 KindleReilly (O'Reilly)`** -> **`🔍 Buscar & Baixar Livro`**.
-3. O download iniciará e o KOReader abrirá com o livro selecionado.
+## 💻 Uso Alternativo pelo Computador (Python CLI)
 
----
-
-## 💻 Uso Alternativo pelo Computador
-
-Você também pode continuar usando pelo seu Mac/PC com `uv`:
+Caso queira usar pelo terminal do seu computador (Mac/Linux/Windows):
 ```bash
-# Busca interativa
+# Busca interativa no terminal
 uv run main.py
 
 # Download direto por URL ou ISBN
