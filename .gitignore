@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+downloads/
+config.json
+!config.json.example
+.DS_Store

@@ -1,0 +1,17 @@
+{
+  "auth": {
+    "jwt_token": "YOUR_ORM_JWT_TOKEN_HERE",
+    "cookies": {
+      "sessionid": "",
+      "_safari_session": ""
+    }
+  },
+  "output_dir": "./downloads",
+  "kindle_auto_copy": true,
+  "kindle_mount_paths": [
+    "/Volumes/Kindle/documents/Oreilly",
+    "/Volumes/Kindle/documents",
+    "/mnt/us/documents/Oreilly",
+    "/media/Kindle/documents"
+  ]
+}

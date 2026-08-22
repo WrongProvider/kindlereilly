@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "name": "KindleReilly",
+      "priority": 1,
+      "items": [
+        {
+          "name": "Sync Books / Playlists",
+          "action": "/bin/sh /mnt/us/extensions/kindlereilly/bin/sync.sh",
+          "exit": "wipe"
+        }
+      ]
+    }
+  ]
+}
